@@ -89,7 +89,7 @@ export default function Composer({ onPosted }: { onPosted: (post: Post) => void 
             type="button"
             onClick={() => setKind(option)}
             className={`tab ${kind === option ? 'is-on' : ''}`}
-            aria-current={kind === option}
+            aria-pressed={kind === option}
           >
             {KIND_META[option].label}
           </button>
@@ -99,7 +99,11 @@ export default function Composer({ onPosted }: { onPosted: (post: Post) => void 
         </button>
       </div>
 
+      <label className="label" htmlFor="entry-title">
+        Title
+      </label>
       <input
+        id="entry-title"
         value={title}
         onChange={(event) => setTitle(event.target.value)}
         className="w-full border-0 border-b border-ink/15 bg-transparent pb-2 font-serif text-[1.4rem] leading-tight text-ink outline-none placeholder:text-inksoft/60 focus:border-pen/50"
@@ -108,7 +112,11 @@ export default function Composer({ onPosted }: { onPosted: (post: Post) => void 
         required
       />
 
+      <label className="label mt-3" htmlFor="entry-body">
+        Entry
+      </label>
       <textarea
+        id="entry-body"
         value={body}
         onChange={(event) => setBody(event.target.value)}
         className="ruled mt-3 min-h-[140px] w-full resize-y border-0 bg-transparent font-serif text-[16px] leading-[28px] text-ink outline-none placeholder:text-inksoft/60"

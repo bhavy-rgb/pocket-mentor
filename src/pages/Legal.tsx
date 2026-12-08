@@ -100,10 +100,9 @@ export function Privacy() {
       </p>
       <h2 className="font-serif text-[1.1rem] text-ink">Deleting your data</h2>
       <p>
-        Ask the person running this instance to remove your account, which also removes your posts,
-        suggestions and messages. If you run it yourself, delete the row from
-        <span className="font-mono text-[13px]"> server/data/db.json</span> or delete that file to
-        reset the whole instance.
+        You can delete your own account from your profile page. That removes your posts, suggestions,
+        requests and messages with it. Your password can be changed at any time from the same place
+        while you are signed in.
       </p>
     </LegalPage>
   )

@@ -1,7 +1,17 @@
 import { Router } from 'express'
 import { hashPassword, signToken, verifyPassword } from '../auth.js'
 import { currentUserId, handle, requireAuth } from '../middleware.js'
-import { createUser, findUserByEmail, getUser, logActivity, updateUser } from '../repo.js'
+import { rateLimit } from '../ratelimit.js'
+import {
+  createUser,
+  deleteUser,
+  findUserByEmail,
+  findUserRaw,
+  getUser,
+  logActivity,
+  updatePassword,
+  updateUser,
+} from '../repo.js'
 import { isValidEmail } from '../util.js'
 import { DOMAINS, type Domain, type Role } from '../types.js'
 
@@ -11,6 +21,7 @@ const AVATARS = ['mint', 'amber', 'violet', 'sky', 'rose', 'lime']
 
 authRouter.post(
   '/signup',
+  rateLimit({ windowMs: 15 * 60_000, max: 10, message: 'Too many accounts from here. Try again later.' }),
   handle(async (req, res) => {
     const { name, email, password, role, domain, headline, company, years } = req.body ?? {}
 
@@ -63,6 +74,7 @@ authRouter.post(
 
 authRouter.post(
   '/login',
+  rateLimit({ windowMs: 15 * 60_000, max: 10, message: 'Too many sign-in attempts. Wait a few minutes.' }),
   handle(async (req, res) => {
     const { email, password } = req.body ?? {}
     if (typeof email !== 'string' || typeof password !== 'string') {
@@ -108,5 +120,37 @@ authRouter.patch(
     })
     if (!user) return res.status(404).json({ error: 'Account not found.' })
     res.json({ user })
+  }),
+)
+
+/** DELETE /api/auth/me — the account and everything it wrote. */
+authRouter.delete(
+  '/me',
+  requireAuth,
+  handle(async (req, res) => {
+    await deleteUser(currentUserId(req)!)
+    res.json({ ok: true })
+  }),
+)
+
+/** POST /api/auth/password — change it while signed in. */
+authRouter.post(
+  '/password',
+  requireAuth,
+  handle(async (req, res) => {
+    const id = currentUserId(req)!
+    const { currentPassword, newPassword } = req.body ?? {}
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({ error: 'The new password needs at least 8 characters.' })
+    }
+    const record = await findUserRaw(id)
+    if (!record || typeof currentPassword !== 'string') {
+      return res.status(400).json({ error: 'Enter your current password.' })
+    }
+    if (!verifyPassword(currentPassword, record.password_hash)) {
+      return res.status(401).json({ error: 'That is not your current password.' })
+    }
+    await updatePassword(id, hashPassword(newPassword))
+    res.json({ ok: true })
   }),
 )

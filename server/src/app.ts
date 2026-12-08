@@ -8,6 +8,7 @@ import { postsRouter } from './routes/posts.js'
 import { requestsRouter } from './routes/requests.js'
 import { dmRouter } from './routes/dm.js'
 import { activityRouter } from './routes/activity.js'
+import { notificationsRouter } from './routes/notifications.js'
 import { connect, describeConnection, driver } from './db.js'
 import { countUsers, stats } from './repo.js'
 import { DOMAINS, DOMAIN_LABEL } from './types.js'
@@ -25,11 +26,16 @@ export async function ensureSeeded(): Promise<void> {
 export function createApp() {
   const app = express()
 
+  const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)
   const allowed = (process.env.PM_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean)
-  app.use(cors(allowed.length ? { origin: allowed } : { origin: true }))
+  // With an allowlist, only those origins get CORS headers. Without one,
+  // production refuses cross-origin calls (the client is served from this
+  // same origin anyway) while development stays open.
+  app.use(cors(allowed.length ? { origin: allowed } : { origin: !isProduction }))
+  if (isProduction) app.set('trust proxy', 1)
   app.use(express.json({ limit: '256kb' }))
 
   app.get('/api/health', async (_req, res) => {
@@ -62,6 +68,7 @@ export function createApp() {
   app.use('/api/requests', requestsRouter)
   app.use('/api/dm', dmRouter)
   app.use('/api/activity', activityRouter)
+  app.use('/api/notifications', notificationsRouter)
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Unknown API route.' })

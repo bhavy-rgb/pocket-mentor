@@ -1,5 +1,30 @@
 @import "tailwindcss";
 
+/* Self-hosted, latin subset only: three files instead of the nine the
+   package CSS pulls in. */
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./fonts/newsreader-latin-opsz-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./fonts/newsreader-latin-opsz-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/archivo-latin-wght-normal.woff2") format("woff2");
+}
+
+
 /* ==================================================================
    Pocket Mentor — "the senior's notebook"
    Paper sheets on a cool desk. Navy ink for content, red pen for the
@@ -22,9 +47,9 @@
   --color-ink-law: #5b3f8f;
   --color-ink-news: #a8382c;
 
-  --font-sans: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
-  --font-serif: "Newsreader Variable", Georgia, "Times New Roman", serif;
-  --font-mono: "Archivo Variable", ui-monospace, monospace;
+  --font-sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "Archivo", ui-monospace, monospace;
 }
 
 :root {
@@ -346,17 +371,6 @@
     color: var(--color-pen);
   }
 
-  /* highlighter swipe — one per page, never as decoration */
-  .hl {
-    background: linear-gradient(
-      180deg,
-      transparent 8%,
-      rgba(246, 226, 122, 0.85) 8%,
-      rgba(246, 226, 122, 0.85) 92%,
-      transparent 92%
-    );
-    padding: 0 0.06em;
-  }
 
   /* the red pen note in the margin */
   .pen-note {

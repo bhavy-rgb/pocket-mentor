@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { api } from '../lib/api'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 
@@ -10,6 +11,29 @@ export default function AppLayout() {
   const location = useLocation()
   const [query, setQuery] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [counts, setCounts] = useState({ pendingRequests: 0, unreadMessages: 0 })
+
+  // A mentor should not have to open the requests page to notice a request.
+  useEffect(() => {
+    let alive = true
+    const poll = async () => {
+      try {
+        const data = await api<{ pendingRequests: number; unreadMessages: number }>('/notifications')
+        if (alive) setCounts(data)
+      } catch {
+        /* signed out or offline: leave the last known counts */
+      }
+    }
+    void poll()
+    const timer = window.setInterval(poll, 20000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const badgeFor = (to: string) =>
+    to === '/messages' ? counts.unreadMessages : to === '/requests' ? counts.pendingRequests : 0
 
   useEffect(() => {
     setMenuOpen(false)
@@ -133,6 +157,11 @@ export default function AppLayout() {
                     />
                     <Icon name={link.icon} size={15} />
                     {link.label}
+                    {badgeFor(link.to) > 0 ? (
+                      <span className="ml-auto rounded-full bg-pen px-1.5 py-0.5 text-[10px] font-semibold leading-none text-paper">
+                        {badgeFor(link.to) > 9 ? '9+' : badgeFor(link.to)}
+                      </span>
+                    ) : null}
                   </>
                 )}
               </NavLink>
@@ -178,7 +207,12 @@ export default function AppLayout() {
                 }`
               }
             >
-              <Icon name={link.icon} size={17} />
+              <span className="relative">
+                <Icon name={link.icon} size={17} />
+                {badgeFor(link.to) > 0 ? (
+                  <span className="absolute -right-1.5 -top-1 h-1.5 w-1.5 rounded-full bg-pen" />
+                ) : null}
+              </span>
               {link.short}
             </NavLink>
           ))}

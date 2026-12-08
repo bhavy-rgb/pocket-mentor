@@ -280,6 +280,7 @@ export async function listPosts(options: {
   search?: string
   sort?: 'recent' | 'top' | 'discussed'
   limit?: number
+  offset?: number
   viewerId?: string
 }) {
   const q = await connect()
@@ -310,10 +311,12 @@ export async function listPosts(options: {
         ? 'comment_count desc, p.created_at desc'
         : 'p.created_at desc'
   params.push(Math.min(options.limit ?? 50, 100))
+  const limitParam = params.length
+  params.push(Math.max(options.offset ?? 0, 0))
   const sql = `${POST_SELECT}
     ${where.length ? `where ${where.join(' and ')}` : ''}
     order by ${order}
-    limit $${params.length}`
+    limit $${limitParam} offset $${params.length}`
   const { rows } = await q.query<Row>(sql, params)
   return rows.map(mapPost)
 }
@@ -784,4 +787,70 @@ export async function authorById(id: string): Promise<Author | null> {
     [id],
   )
   return rows[0] ? authorSummary(rows[0]) : null
+}
+
+/* ---------------------------------------------------------------- account */
+
+export async function notificationCounts(userId: string) {
+  const q = await connect()
+  const { rows } = await q.query<Row>(
+    `select
+       (select count(*)::int from requests
+         where to_id = $1 and status = 'pending') as pending_requests,
+       (select count(*)::int from messages m
+          join conversations c on c.id = m.conversation_id
+         where $1 = any(c.members)
+           and m.sender_id <> $1
+           and not ($1 = any(m.read_by))) as unread_messages`,
+    [userId],
+  )
+  return {
+    pendingRequests: num(rows[0]?.pending_requests),
+    unreadMessages: num(rows[0]?.unread_messages),
+  }
+}
+
+export async function updatePost(
+  id: string,
+  authorId: string,
+  patch: { title?: string; body?: string; domain?: Domain; kind?: PostKind; tags?: string[] },
+) {
+  const q = await connect()
+  const { rows } = await q.query<{ author_id: string }>('select author_id from posts where id = $1', [
+    id,
+  ])
+  if (!rows[0]) return { status: 'missing' as const }
+  if (rows[0].author_id !== authorId) return { status: 'forbidden' as const }
+
+  const sets: string[] = []
+  const params: unknown[] = [id]
+  const add = (column: string, value: unknown) => {
+    params.push(value)
+    sets.push(`${column} = $${params.length}`)
+  }
+  if (patch.title !== undefined) add('title', patch.title)
+  if (patch.body !== undefined) add('body', patch.body)
+  if (patch.domain !== undefined) add('domain', patch.domain)
+  if (patch.kind !== undefined) add('kind', patch.kind)
+  if (patch.tags !== undefined) add('tags', patch.tags)
+
+  if (sets.length) await q.query(`update posts set ${sets.join(', ')} where id = $1`, params)
+  return { status: 'ok' as const, post: await getPost(id, authorId) }
+}
+
+export async function updatePassword(id: string, passwordHash: string) {
+  const q = await connect()
+  await q.query('update users set password_hash = $2 where id = $1', [id, passwordHash])
+}
+
+/** Removes the account and everything hanging off it (foreign keys cascade). */
+export async function deleteUser(id: string) {
+  const q = await connect()
+  await q.query(
+    `delete from conversations c
+      where $1 = any(c.members)
+        and not exists (select 1 from users u where u.id <> $1 and u.id = any(c.members))`,
+    [id],
+  )
+  await q.query('delete from users where id = $1', [id])
 }

@@ -11,7 +11,7 @@ import type { Post, RequestStatus, User } from '../types'
 
 export default function Profile() {
   const { id } = useParams()
-  const { user: me } = useAuth()
+  const { user: me, logout } = useAuth()
   const navigate = useNavigate()
 
   const [person, setPerson] = useState<User | null>(null)
@@ -20,6 +20,8 @@ export default function Profile() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [requestOpen, setRequestOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const load = useCallback(async () => {
     if (!id) return
@@ -42,6 +44,19 @@ export default function Profile() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const deleteAccount = async () => {
+    setDeleting(true)
+    setError('')
+    try {
+      await api('/auth/me', { method: 'DELETE' })
+      logout()
+      navigate('/')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the account.')
+      setDeleting(false)
+    }
+  }
 
   const toggleFollow = async () => {
     if (!person) return
@@ -144,9 +159,38 @@ export default function Profile() {
 
         <div className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-4">
           {isMe ? (
-            <Link to="/feed" className="btn-primary">
-              Write an entry
-            </Link>
+            <>
+              <Link to="/feed" className="btn-primary">
+                Write an entry
+              </Link>
+              {confirmDelete ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={deleteAccount}
+                    disabled={deleting}
+                    className="btn-pen"
+                  >
+                    {deleting ? 'Deleting…' : 'Yes, delete everything'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="btn-ghost"
+                  >
+                    Keep my account
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="btn-quiet !text-pen"
+                >
+                  Delete account
+                </button>
+              )}
+            </>
           ) : (
             <>
               <button type="button" onClick={toggleFollow} className="btn-primary">

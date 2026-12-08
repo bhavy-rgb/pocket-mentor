@@ -173,6 +173,7 @@ npm start         # one Express server on :4000 serving both the API and the bui
 | `npm run build` | Client bundle + compiled server |
 | `npm start` | Serve the built app from Express |
 | `npm run typecheck` | `tsc --noEmit` on both client and server |
+| `npm test` | Builds, boots the API, runs all 54 end-to-end checks, stops it |
 | `npm run db:reset` | Drop all tables, rebuild the schema, reseed the demo data |
 | `node scripts/e2e.mjs` | 37 end-to-end API checks against a running server |
 | `node scripts/shots.mjs http://localhost:4000` | Screenshots every page (needs puppeteer-core) |
@@ -229,9 +230,10 @@ the schema and reseeds.
 | `POST` | `/api/auth/signup` | Create an account, returns `{ token, user }` |
 | `POST` | `/api/auth/login` | Sign in |
 | `GET` / `PATCH` | `/api/auth/me` | Read or edit your profile |
-| `GET` | `/api/posts` | Feed — `?domain=&kind=&q=&sort=recent\|top\|discussed` |
+| `GET` | `/api/posts` | Feed — `?domain=&kind=&q=&sort=recent\|top\|discussed&limit=&offset=` |
 | `POST` | `/api/posts` | Publish a post |
 | `GET` | `/api/posts/:id` | One post |
+| `PATCH` | `/api/posts/:id` | Edit your own post (title, body, room, kind, tags) |
 | `DELETE` | `/api/posts/:id` | Delete your own post |
 | `POST` | `/api/posts/:id/like` | Toggle like |
 | `GET` / `POST` | `/api/posts/:id/comments` | Read / add suggestions |
@@ -247,7 +249,10 @@ the schema and reseeds.
 | `GET` / `POST` | `/api/dm/conversations/:id/messages` | Read (marks read) / send |
 | `GET` | `/api/activity` | "What's happening" rows |
 | `GET` | `/api/activity/stats` | Totals, per-domain counts, last 7 days |
-| `GET` | `/api/health` | Liveness + counts |
+| `GET` | `/api/notifications` | Pending request and unread message counts, for the nav badges |
+| `DELETE` | `/api/auth/me` | Delete your account and everything it wrote |
+| `POST` | `/api/auth/password` | Change your password while signed in |
+| `GET` | `/api/health` | Liveness, driver and counts |
 
 All authenticated routes take `Authorization: Bearer <token>`.
 
@@ -284,7 +289,8 @@ step.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `4000` | API port (the Vite dev proxy follows it) |
-| `PM_SECRET` | dev fallback | HMAC secret for tokens — **set this before deploying** |
+| `PM_SECRET` | ephemeral in dev | HMAC key for tokens. **Required in production** — the server refuses to start without it (`openssl rand -hex 32`) |
+| `PM_ALLOWED_ORIGINS` | same-origin only in production | comma-separated origins allowed to call the API |
 | `PM_DATA_DIR` | `server/data` | Where `db.json` lives |
 | `VITE_API_BASE` | *(empty)* | Point the client at a different API origin |
 
@@ -297,8 +303,10 @@ Copy `.env.example` to `.env` and export the values, or pass them inline:
 
 - **Polling, not websockets.** The DM thread refreshes every 5s and the inbox every 8s. Fine for a
   project, not for production scale.
-- **No email verification, password reset or rate limiting.** Add those before opening it to real
-  users.
+- **No email verification and no forgot-password flow.** Both need an email provider (Resend, SES).
+  Signed-in users can change their password and delete their account from their profile.
+- **Rate limiting is in-process and in memory.** One instance is protected; several instances want a
+  shared store (Redis) behind `server/src/ratelimit.ts`.
 - **PGlite is a development convenience, not a production database.** It runs one process and one
   writer. Set `DATABASE_URL` for anything real.
 - **Timestamps are ISO-8601 text**, not `timestamptz`. That keeps the API contract identical across

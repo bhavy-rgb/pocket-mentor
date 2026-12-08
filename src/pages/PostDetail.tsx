@@ -21,6 +21,10 @@ export default function PostDetail() {
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
   const [requestOpen, setRequestOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [draftTitle, setDraftTitle] = useState('')
+  const [draftBody, setDraftBody] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
   const heartRef = useRef<HTMLSpanElement>(null)
 
   const load = useCallback(async () => {
@@ -53,6 +57,32 @@ export default function PostDetail() {
       await api(`/posts/${post.id}/like`, { method: 'POST' })
     } catch {
       setPost(post)
+    }
+  }
+
+  const startEdit = () => {
+    if (!post) return
+    setDraftTitle(post.title)
+    setDraftBody(post.body)
+    setEditing(true)
+  }
+
+  const saveEdit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!post) return
+    setSavingEdit(true)
+    setError('')
+    try {
+      const data = await api<{ post: Post }>(`/posts/${post.id}`, {
+        method: 'PATCH',
+        body: { title: draftTitle, body: draftBody },
+      })
+      setPost({ ...data.post, liked: post.liked, likeCount: post.likeCount })
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save your changes.')
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -137,18 +167,59 @@ export default function PostDetail() {
               <span className={`stamp stamp-flat shrink-0 sm:hidden ${meta.ink}`}>{meta.label}</span>
             </div>
 
-            <h1 className="mt-4 text-balance font-serif text-[1.75rem] leading-[1.2] text-ink">
-              {post.title}
-            </h1>
+            {editing ? (
+              <form onSubmit={saveEdit} className="mt-4">
+                <label className="label" htmlFor="edit-title">
+                  Title
+                </label>
+                <input
+                  id="edit-title"
+                  value={draftTitle}
+                  onChange={(event) => setDraftTitle(event.target.value)}
+                  className="input font-serif !text-[1.3rem]"
+                  maxLength={160}
+                  required
+                />
+                <label className="label mt-3" htmlFor="edit-body">
+                  Entry
+                </label>
+                <textarea
+                  id="edit-body"
+                  value={draftBody}
+                  onChange={(event) => setDraftBody(event.target.value)}
+                  className="input ruled min-h-[180px] resize-y font-serif !text-[16px]"
+                  maxLength={6000}
+                  required
+                />
+                <div className="mt-3 flex items-center gap-2">
+                  <button type="submit" disabled={savingEdit} className="btn-primary">
+                    {savingEdit ? 'Saving…' : 'Save changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(false)}
+                    className="btn-ghost"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <h1 className="mt-4 text-balance font-serif text-[1.75rem] leading-[1.2] text-ink">
+                  {post.title}
+                </h1>
 
-            <div className="measure mt-3 space-y-3.5 font-serif text-[16.5px] leading-[1.68] text-ink/90">
-              {post.body
-                .split('\n')
-                .filter(Boolean)
-                .map((paragraph, index) => (
-                  <p key={index}>{paragraph}</p>
-                ))}
-            </div>
+                <div className="measure mt-3 space-y-3.5 font-serif text-[16.5px] leading-[1.68] text-ink/90">
+                  {post.body
+                    .split('\n')
+                    .filter(Boolean)
+                    .map((paragraph, index) => (
+                      <p key={index}>{paragraph}</p>
+                    ))}
+                </div>
+              </>
+            )}
 
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <KindBadge kind={post.kind} />
@@ -174,6 +245,11 @@ export default function PostDetail() {
               <span className="text-[11.5px] text-inksoft">
                 {post.commentCount} {post.commentCount === 1 ? 'suggestion' : 'suggestions'}
               </span>
+              {author && author.id === user?.id && !editing ? (
+                <button type="button" onClick={startEdit} className="btn-quiet ml-auto">
+                  Edit entry
+                </button>
+              ) : null}
             </div>
           </div>
         </div>

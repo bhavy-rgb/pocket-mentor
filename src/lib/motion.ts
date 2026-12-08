@@ -23,22 +23,6 @@ export function stagger(value: number, options: Bag = {}): any {
   return value
 }
 
-/** Fade + rise for elements marked with [data-reveal] inside a container. */
-export function revealChildren(container: HTMLElement | null, delayStep = 65): void {
-  if (!container) return
-  const items = Array.from(container.querySelectorAll<HTMLElement>('[data-reveal]'))
-  if (!items.length) return
-  items.forEach((el) => {
-    el.style.opacity = '0'
-  })
-  animate(items, {
-    opacity: [0, 1],
-    translateY: [16, 0],
-    duration: 620,
-    delay: stagger(delayStep),
-    ease: 'outQuad',
-  })
-}
 
 /** Small pop used for likes and confirmations. */
 export function pop(target: HTMLElement | null): void {

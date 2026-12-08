@@ -169,7 +169,6 @@ export default function Messages() {
           {!id ? (
             <div className="flex flex-1 items-center justify-center">
               <EmptyState
-                icon="✉"
                 title="Pick a conversation"
                 hint="Your accepted mentor threads appear on the left."
               />

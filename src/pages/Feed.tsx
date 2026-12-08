@@ -15,6 +15,8 @@ const SORTS: { id: Sort; label: string }[] = [
   { id: 'discussed', label: 'Most discussed' },
 ]
 
+const PAGE_SIZE = 20
+
 function greeting(): string {
   const hour = new Date().getHours()
   if (hour < 12) return 'Good morning'
@@ -31,28 +33,56 @@ export default function Feed() {
   const [sort, setSort] = useState<Sort>('recent')
   const [posts, setPosts] = useState<Post[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState('')
+
+  const buildParams = useCallback(
+    (offset = 0) => {
+      const params = new URLSearchParams()
+      if (domain !== 'all') params.set('domain', domain)
+      if (q) params.set('q', q)
+      params.set('sort', sort)
+      params.set('limit', String(PAGE_SIZE))
+      if (offset) params.set('offset', String(offset))
+      return params
+    },
+    [domain, q, sort],
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const params = new URLSearchParams()
-      if (domain !== 'all') params.set('domain', domain)
-      if (q) params.set('q', q)
-      params.set('sort', sort)
-      const data = await api<{ posts: Post[] }>(`/posts?${params.toString()}`)
+      const data = await api<{ posts: Post[] }>(`/posts?${buildParams().toString()}`)
       setPosts(data.posts)
+      setHasMore(data.posts.length === PAGE_SIZE)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the page.')
     } finally {
       setLoading(false)
     }
-  }, [domain, q, sort])
+  }, [buildParams])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  const loadMore = async () => {
+    setLoadingMore(true)
+    setError('')
+    try {
+      const data = await api<{ posts: Post[] }>(
+        `/posts?${buildParams(posts.length).toString()}`,
+      )
+      setPosts((current) => [...current, ...data.posts])
+      setHasMore(data.posts.length === PAGE_SIZE)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load more entries.')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const toggleLike = async (post: Post) => {
     setPosts((current) =>
@@ -66,7 +96,9 @@ export default function Feed() {
       await api(`/posts/${post.id}/like`, { method: 'POST' })
     } catch {
       setPosts((current) =>
-        current.map((row) => (row.id === post.id ? { ...row, liked: post.liked, likeCount: post.likeCount } : row)),
+        current.map((row) =>
+          row.id === post.id ? { ...row, liked: post.liked, likeCount: post.likeCount } : row,
+        ),
       )
     }
   }
@@ -98,6 +130,7 @@ export default function Feed() {
                 key={option.id}
                 type="button"
                 onClick={() => setSort(option.id)}
+                aria-pressed={sort === option.id}
                 className={`transition-colors ${
                   sort === option.id
                     ? 'font-semibold text-ink underline decoration-pen decoration-2 underline-offset-4'
@@ -110,12 +143,11 @@ export default function Feed() {
           </div>
         </header>
 
-        <div className="flex flex-wrap items-end gap-1 pl-1" role="tablist" aria-label="Rooms">
+        <div className="flex flex-wrap items-end gap-1 pl-1">
           <button
             type="button"
-            role="tab"
-            aria-selected={domain === 'all'}
             onClick={() => setDomain('all')}
+            aria-pressed={domain === 'all'}
             className={`tab ${domain === 'all' ? 'is-on' : ''}`}
           >
             All rooms
@@ -124,9 +156,8 @@ export default function Feed() {
             <button
               key={option}
               type="button"
-              role="tab"
-              aria-selected={domain === option}
               onClick={() => setDomain(option)}
+              aria-pressed={domain === option}
               className={`tab ${domain === option ? 'is-on' : ''}`}
             >
               <span className={`inline-block h-1.5 w-1.5 rounded-full ${DOMAIN_META[option].dot}`} />
@@ -134,11 +165,7 @@ export default function Feed() {
             </button>
           ))}
           {q ? (
-            <button
-              type="button"
-              onClick={() => setSearchParams({})}
-              className="tab !text-pen"
-            >
+            <button type="button" onClick={() => setSearchParams({})} className="tab !text-pen">
               Clear search
             </button>
           ) : null}
@@ -172,7 +199,23 @@ export default function Feed() {
               </Link>
             </div>
           ) : (
-            posts.map((post) => <PostCard key={post.id} post={post} onLike={toggleLike} />)
+            <>
+              {posts.map((post) => (
+                <PostCard key={post.id} post={post} onLike={toggleLike} />
+              ))}
+              {hasMore ? (
+                <div className="border-t border-ink/10 px-5 py-4 text-center">
+                  <button
+                    type="button"
+                    onClick={loadMore}
+                    disabled={loadingMore}
+                    className="btn-ghost"
+                  >
+                    {loadingMore ? 'Loading…' : 'Load older entries'}
+                  </button>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </div>

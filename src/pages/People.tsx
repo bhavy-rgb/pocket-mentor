@@ -161,7 +161,6 @@ export default function People() {
         <LoadingBlock label="Finding people…" />
       ) : people.length === 0 ? (
         <EmptyState
-          icon="◎"
           title="No one matches that"
           hint="Try a different domain, or clear the search."
           action={

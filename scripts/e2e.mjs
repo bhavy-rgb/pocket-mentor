@@ -218,6 +218,106 @@ async function main() {
   const noAuth = await call('/posts', { method: 'POST', body: { title: 'x', body: 'y'.repeat(30), domain: 'tech' } })
   check('posting without a token is 401', noAuth.status === 401)
 
+  // ---------------- new in this pass ----------------
+
+  const requestToFatima = await call('/requests', {
+    method: 'POST',
+    token: juniorToken,
+    body: { toId: 'u_fatima', message: 'I have an internship offer letter with an IP clause I do not understand.' },
+  })
+  check('junior can request a second mentor', requestToFatima.status === 201)
+
+  const fatimaLogin = await call('/auth/login', {
+    method: 'POST',
+    body: { email: 'fatima@pocket.dev', password: 'demo1234' },
+  })
+  const fatimaToken = fatimaLogin.data?.token
+  const notifications = await call('/notifications', { token: fatimaToken })
+  check(
+    'notifications report the pending request',
+    notifications.status === 200 && notifications.data?.pendingRequests >= 1,
+    JSON.stringify(notifications.data),
+  )
+  check(
+    'notifications report unread messages as a number',
+    typeof notifications.data?.unreadMessages === 'number',
+  )
+  const anonNotifications = await call('/notifications')
+  check('notifications require a token', anonNotifications.status === 401)
+
+  const editOwn = await call(`/posts/${postId}`, {
+    method: 'PATCH',
+    token: juniorToken,
+    body: { title: 'E2E: how do I pick my first backend project? (edited)' },
+  })
+  check('author can edit a post', editOwn.status === 200 && editOwn.data?.post?.title.includes('(edited)'), JSON.stringify(editOwn.data).slice(0, 120))
+
+  const editOther = await call(`/posts/${postId}`, {
+    method: 'PATCH',
+    token: mentorToken,
+    body: { title: 'Someone else editing this' },
+  })
+  check('a non-author cannot edit (403)', editOther.status === 403)
+
+  const editBad = await call(`/posts/${postId}`, {
+    method: 'PATCH',
+    token: juniorToken,
+    body: { title: 'x' },
+  })
+  check('a too-short edit is rejected (400)', editBad.status === 400)
+
+  const pageOne = await call('/posts?limit=2')
+  const pageTwo = await call('/posts?limit=2&offset=2')
+  check('pagination returns a full first page', pageOne.data?.posts?.length === 2)
+  check('pagination returns the next page', pageTwo.data?.posts?.length === 2)
+  check(
+    'pages do not overlap',
+    pageOne.data?.posts?.every((row) => !pageTwo.data?.posts?.some((next) => next.id === row.id)),
+  )
+
+  const wrongCurrent = await call('/auth/password', {
+    method: 'POST',
+    token: juniorToken,
+    body: { currentPassword: 'not-my-password', newPassword: 'brand-new-pass-1' },
+  })
+  check('password change needs the current password (401)', wrongCurrent.status === 401)
+
+  const changePassword = await call('/auth/password', {
+    method: 'POST',
+    token: juniorToken,
+    body: { currentPassword: 'testpass123', newPassword: 'brand-new-pass-1' },
+  })
+  check('password can be changed', changePassword.status === 200)
+
+  const loginNewPassword = await call('/auth/login', {
+    method: 'POST',
+    body: { email: `junior${stamp}@test.dev`, password: 'brand-new-pass-1' },
+  })
+  check('the new password works', loginNewPassword.status === 200)
+
+  const deleteAccount = await call('/auth/me', { method: 'DELETE', token: juniorToken })
+  check('account can be deleted', deleteAccount.status === 200)
+
+  const tokenAfterDelete = await call('/auth/me', { token: juniorToken })
+  check('the deleted account cannot sign in (401)', tokenAfterDelete.status === 401)
+
+  const postAfterDelete = await call(`/posts/${postId}`)
+  check('their posts went with the account (404)', postAfterDelete.status === 404)
+
+  // Last, because it exhausts the login budget for this IP.
+  let sawLimit = false
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    const guess = await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'meera@pocket.dev', password: `wrong-${attempt}` },
+    })
+    if (guess.status === 429) {
+      sawLimit = true
+      break
+    }
+  }
+  check('repeated bad logins are rate limited (429)', sawLimit)
+
   console.log(`\n${passed} passed, ${failed} failed\n`)
   process.exit(failed === 0 ? 0 : 1)
 }

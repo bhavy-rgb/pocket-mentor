@@ -4,12 +4,10 @@ export function EmptyState({
   title,
   hint,
   action,
-  icon = '◎',
 }: {
   title: string
   hint?: string
   action?: ReactNode
-  icon?: string
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 border border-dashed border-ink/20 px-6 py-12 text-center">

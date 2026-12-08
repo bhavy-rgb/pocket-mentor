@@ -112,7 +112,6 @@ export default function Requests() {
         <LoadingBlock label="Loading requests…" />
       ) : requests.length === 0 ? (
         <EmptyState
-          icon="⇄"
           title={box === 'incoming' ? 'No requests yet' : 'You have not asked anyone yet'}
           hint={
             box === 'incoming'

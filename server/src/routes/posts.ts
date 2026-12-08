@@ -4,6 +4,7 @@ import {
   createComment,
   createPost,
   deletePost,
+  updatePost,
   getPost,
   listComments,
   listPosts,
@@ -36,6 +37,7 @@ postsRouter.get(
         ? (sort as (typeof SORTS)[number])
         : 'recent',
       limit: Number(q(req.query.limit) ?? 50) || 50,
+      offset: Number(q(req.query.offset) ?? 0) || 0,
       viewerId: currentUserId(req),
     })
     res.json({ posts })
@@ -144,5 +146,46 @@ postsRouter.post(
       text: 'added a suggestion',
     })
     res.status(201).json({ comment })
+  }),
+)
+
+/** PATCH /api/posts/:id — the author fixes a typo or re-tags. */
+postsRouter.patch(
+  '/:id',
+  requireAuth,
+  handle(async (req, res) => {
+    const { title, body, domain, kind, tags } = req.body ?? {}
+
+    if (title !== undefined && (typeof title !== 'string' || title.trim().length < 4)) {
+      return res.status(400).json({ error: 'Give your post a title of at least 4 characters.' })
+    }
+    if (body !== undefined && (typeof body !== 'string' || body.trim().length < 20)) {
+      return res.status(400).json({ error: 'Add a little more detail — at least 20 characters.' })
+    }
+    if (domain !== undefined && !DOMAINS.includes(domain)) {
+      return res.status(400).json({ error: 'Pick a domain: tech, finance, law or news.' })
+    }
+
+    const result = await updatePost(req.params.id, currentUserId(req)!, {
+      title: typeof title === 'string' ? title.trim().slice(0, 160) : undefined,
+      body: typeof body === 'string' ? body.trim().slice(0, 6000) : undefined,
+      domain: domain as Domain | undefined,
+      kind: KINDS.includes(kind) ? (kind as PostKind) : undefined,
+      tags: Array.isArray(tags)
+        ? tags
+            .filter((tag): tag is string => typeof tag === 'string')
+            .map((tag) => tag.trim().toLowerCase().replace(/^#/, ''))
+            .filter(Boolean)
+            .slice(0, 5)
+        : undefined,
+    })
+
+    if (result.status === 'missing') {
+      return res.status(404).json({ error: 'That post no longer exists.' })
+    }
+    if (result.status === 'forbidden') {
+      return res.status(403).json({ error: 'You can only edit your own posts.' })
+    }
+    res.json({ post: result.post })
   }),
 )
