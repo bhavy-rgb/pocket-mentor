@@ -15,6 +15,21 @@ services:
       # never the fallback string that sits in the source.
       - key: PM_SECRET
         generateValue: true
-      # Uncomment after attaching a disk (paid plans) to keep data across deploys.
-      # - key: PM_DATA_DIR
-      #   value: /data
+      # The embedded PGlite database needs ~900 MB of RAM to boot, which a
+      # 512 MB free web instance does not have: the container is killed during
+      # startup, before it ever binds a port, and the deploy dies on the health
+      # check with nothing in the log. Production therefore always talks to
+      # Render Postgres, provisioned below and wired up here.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pocket-mentor-db
+          property: connectionString
+
+databases:
+  # Free Postgres: 256 MB RAM, 1 GB storage, one per workspace, and it expires
+  # 30 days after creation. Swap DATABASE_URL for a Neon or Supabase URL to
+  # keep the data beyond that.
+  - name: pocket-mentor-db
+    plan: free
+    databaseName: pocket_mentor
+    user: pocket_mentor

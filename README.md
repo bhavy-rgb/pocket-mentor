@@ -265,8 +265,15 @@ Vercel does not fit: its filesystem is read-only and ephemeral, and it has no pl
 Express server.
 
 **Render, one click.** Push this repo, then in Render choose New → Blueprint → pick the repo → Apply.
-`render.yaml` handles the rest: a Docker build, a generated `PM_SECRET`, and a health check on
-`/api/health`.
+`render.yaml` handles the rest: a Docker build, a generated `PM_SECRET`, a Render Postgres instance
+whose connection string arrives as `DATABASE_URL`, and a health check on `/api/health`.
+
+The database is not optional on the free plan. Without `DATABASE_URL` the app falls back to PGlite,
+which keeps a whole Postgres in WebAssembly and wants about 900 MB of RAM; a free web instance has
+512 MB, so the container is killed while it boots. That failure is silent in the deploy log — the
+process dies before it binds a port, and all you see is `No open ports detected` for fifteen minutes
+until the health check times out. The server now gives startup 60 seconds (`PM_CONNECT_TIMEOUT_MS`)
+and prints the reason before exiting, but the real fix is a Postgres URL.
 
 **Anywhere with Docker.**
 
@@ -275,9 +282,14 @@ docker build -t pocket-mentor .
 docker run -p 4000:4000 -e PM_SECRET=$(openssl rand -hex 32) pocket-mentor
 ```
 
-On the free plan the disk is ephemeral, so the dataset reseeds on every deploy or restart and posts
-made in the demo disappear. Either attach a disk and set `PM_DATA_DIR=/data`, or set `DATABASE_URL`
-to a Postgres database and the app ignores the disk entirely.
+A container started with more memory (anything above roughly 1 GB) runs happily on the embedded
+PGlite database, but its disk is ephemeral, so the dataset reseeds on every deploy or restart and
+posts made in the demo disappear. Either attach a disk and set `PM_DATA_DIR=/data`, or set
+`DATABASE_URL` to a Postgres database and the app ignores the disk entirely.
+
+Free Render Postgres expires 30 days after creation, and only one can exist per workspace. For a
+demo you want to keep, point `DATABASE_URL` at Neon or Supabase instead — the app does not care
+which, it only reads the URL.
 
 **Vercel** is wired up too (`vercel.json` + `api/index.ts`) but it is the one path not verified
 here: set `DATABASE_URL` to a Neon or Supabase connection string, because Vercel's filesystem is
