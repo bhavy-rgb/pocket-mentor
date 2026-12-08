@@ -1,0 +1,87 @@
+import express, { type Request, type Response, type NextFunction } from 'express'
+import cors from 'cors'
+import path from 'node:path'
+import fs from 'node:fs'
+import { authRouter } from './routes/auth.js'
+import { usersRouter } from './routes/users.js'
+import { postsRouter } from './routes/posts.js'
+import { requestsRouter } from './routes/requests.js'
+import { dmRouter } from './routes/dm.js'
+import { activityRouter } from './routes/activity.js'
+import { connect, describeConnection, driver } from './db.js'
+import { countUsers, stats } from './repo.js'
+import { DOMAINS, DOMAIN_LABEL } from './types.js'
+import { seedDatabase } from './seed.js'
+
+/** Seeds the five demo people the first time the database is empty. */
+export async function ensureSeeded(): Promise<void> {
+  const users = await countUsers()
+  if (users === 0) {
+    await seedDatabase()
+    console.log('[db] seeded the demo dataset')
+  }
+}
+
+export function createApp() {
+  const app = express()
+
+  const allowed = (process.env.PM_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+  app.use(cors(allowed.length ? { origin: allowed } : { origin: true }))
+  app.use(express.json({ limit: '256kb' }))
+
+  app.get('/api/health', async (_req, res) => {
+    const totals = await stats()
+    res.json({
+      ok: true,
+      service: 'pocket-mentor-api',
+      database: driver(),
+      connection: describeConnection(),
+      members: totals.totals.members,
+      posts: totals.totals.posts,
+      uptime: Math.round(process.uptime()),
+    })
+  })
+
+  app.get('/api/meta', (_req, res) => {
+    res.json({
+      domains: DOMAINS.map((domain) => ({ id: domain, label: DOMAIN_LABEL[domain] })),
+      kinds: [
+        { id: 'experience', label: 'Experience' },
+        { id: 'question', label: 'Question' },
+        { id: 'resource', label: 'Notes / resource' },
+      ],
+    })
+  })
+
+  app.use('/api/auth', authRouter)
+  app.use('/api/users', usersRouter)
+  app.use('/api/posts', postsRouter)
+  app.use('/api/requests', requestsRouter)
+  app.use('/api/dm', dmRouter)
+  app.use('/api/activity', activityRouter)
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Unknown API route.' })
+  })
+
+  // In production the same server serves the built client.
+  const webDir = path.join(process.cwd(), 'dist', 'web')
+  if (fs.existsSync(webDir)) {
+    app.use(express.static(webDir))
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(webDir, 'index.html'))
+    })
+  }
+
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[api] unhandled error:', err.message)
+    res.status(500).json({ error: 'Something went wrong on our side. Please try again.' })
+  })
+
+  return app
+}
+
+export { connect }

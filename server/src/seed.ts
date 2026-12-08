@@ -1,9 +1,9 @@
 import { hashPassword } from './auth.js'
+import { connect } from './db.js'
 import type {
   Activity,
   Comment,
   Conversation,
-  DB,
   Follow,
   MentorRequest,
   Message,
@@ -20,7 +20,7 @@ const DAY = 24 * HOUR
  * Every seeded account uses the password: demo1234
  * Delete server/data/db.json (npm run reset:data) to start clean.
  */
-export function buildSeed(): DB {
+export async function seedDatabase(): Promise<void> {
   const t = Date.now()
   const ago = (ms: number) => new Date(t - ms).toISOString()
   const pw = hashPassword('demo1234')
@@ -395,5 +395,68 @@ export function buildSeed(): DB {
     },
   ]
 
-  return { users, posts, comments, requests, conversations, messages, follows, activities }
+  const db = await connect()
+
+  for (const user of users) {
+    await db.query(
+      `insert into users (id, name, email, password_hash, role, domain, headline, bio, years, company, avatar, created_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [user.id, user.name, user.email, user.passwordHash, user.role, user.domain,
+       user.headline, user.bio, user.years, user.company, user.avatar, user.createdAt],
+    )
+  }
+
+  for (const post of posts) {
+    await db.query(
+      `insert into posts (id, author_id, title, body, domain, kind, tags, likes, created_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [post.id, post.authorId, post.title, post.body, post.domain, post.kind, post.tags, post.likes, post.createdAt],
+    )
+  }
+
+  for (const comment of comments) {
+    await db.query(
+      'insert into comments (id, post_id, author_id, body, created_at) values ($1,$2,$3,$4,$5)',
+      [comment.id, comment.postId, comment.authorId, comment.body, comment.createdAt],
+    )
+  }
+
+  for (const request of requests) {
+    await db.query(
+      `insert into requests (id, from_id, to_id, message, status, created_at, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7)`,
+      [request.id, request.fromId, request.toId, request.message, request.status, request.createdAt, request.updatedAt],
+    )
+  }
+
+  for (const conversation of conversations) {
+    await db.query(
+      'insert into conversations (id, members, created_at, updated_at) values ($1,$2,$3,$4)',
+      [conversation.id, conversation.members, conversation.createdAt, conversation.updatedAt],
+    )
+  }
+
+  for (const message of messages) {
+    await db.query(
+      `insert into messages (id, conversation_id, sender_id, body, read_by, created_at)
+       values ($1,$2,$3,$4,$5,$6)`,
+      [message.id, message.conversationId, message.senderId, message.body, message.readBy ?? [], message.createdAt],
+    )
+  }
+
+  for (const follow of follows) {
+    await db.query(
+      'insert into follows (follower_id, following_id, created_at) values ($1,$2,$3)',
+      [follow.followerId, follow.followingId, follow.createdAt],
+    )
+  }
+
+  for (const activity of activities) {
+    await db.query(
+      `insert into activities (id, type, actor_id, post_id, target_user_id, text, created_at)
+       values ($1,$2,$3,$4,$5,$6,$7)`,
+      [activity.id, activity.type, activity.actorId, activity.postId ?? null,
+       activity.targetUserId ?? null, activity.text, activity.createdAt],
+    )
+  }
 }

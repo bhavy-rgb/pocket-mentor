@@ -27,6 +27,17 @@ export interface User {
   createdAt: string
 }
 
+export interface Author {
+  id: string
+  name: string
+  avatar: string
+  role: Role
+  domain: Domain
+  headline: string
+  years: number
+  company: string
+}
+
 export interface Post {
   id: string
   authorId: string
@@ -120,4 +131,16 @@ export interface PublicUser {
   following?: number
   postCount?: number
   isFollowing?: boolean
+}
+
+/** A post as sent to the browser: author card plus live counts. */
+export interface DecoratedPost extends Post {
+  likeCount: number
+  liked: boolean
+  commentCount: number
+  author: Author | null
+}
+
+export interface DecoratedComment extends Comment {
+  author: Author | null
 }

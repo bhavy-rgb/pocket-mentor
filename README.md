@@ -173,7 +173,7 @@ npm start         # one Express server on :4000 serving both the API and the bui
 | `npm run build` | Client bundle + compiled server |
 | `npm start` | Serve the built app from Express |
 | `npm run typecheck` | `tsc --noEmit` on both client and server |
-| `npm run reset:data` | Delete the JSON database so it reseeds on next boot |
+| `npm run db:reset` | Drop all tables, rebuild the schema, reseed the demo data |
 | `node scripts/e2e.mjs` | 37 end-to-end API checks against a running server |
 | `node scripts/shots.mjs http://localhost:4000` | Screenshots every page (needs puppeteer-core) |
 
@@ -194,21 +194,33 @@ pocket-mentor/
 │   ├── pages/                # Landing, Login, Signup, Feed, PostDetail, People, Messages, Requests, Profile
 │   └── types.ts              # shared client types + domain metadata
 ├── server/src/               # Express + TypeScript API
-│   ├── index.ts              # app wiring, static client in production
+│   ├── index.ts              # boots the server
+│   ├── app.ts                # Express app, routes, static client in production
+│   ├── db.ts                 # schema + the pg / PGlite driver switch
+│   ├── repo.ts               # every SQL query, in one place
 │   ├── auth.ts               # scrypt hashing + HS256 token signing
-│   ├── store.ts              # atomic JSON-file persistence
 │   ├── seed.ts               # five demo people, nine posts, suggestions, requests, DMs
-│   ├── middleware.ts         # requireAuth / optionalAuth
+│   ├── middleware.ts         # requireAuth / optionalAuth / async handler wrapper
+│   ├── vercel.ts             # serverless entry point
 │   └── routes/               # auth, users, posts, requests, dm, activity
+├── api/index.ts              # Vercel function that re-exports server/src/vercel.ts
 ├── scripts/{e2e,shots}.mjs   # verification scripts
 └── docs/screenshots/         # rendered screenshots of every screen
 ```
 
 ### Data storage
 
-Everything is persisted to `server/data/db.json` (created and seeded on first boot, written
-atomically through a temp file). There is no database to install. Delete the file — or run
-`npm run reset:data` — to get the demo dataset back.
+Postgres, with two drivers behind one SQL dialect:
+
+| `DATABASE_URL` | Driver | Used for |
+| --- | --- | --- |
+| set | `pg` | Neon, Supabase, Vercel Postgres, Render Postgres, local Docker |
+| unset | PGlite | local dev: real Postgres compiled to wasm, running in-process, persisted to `server/data/pgdata` |
+
+That keeps `npm install && npm run dev` free of setup while production talks to a real server. The
+schema lives in `server/src/db.ts` and is created on first boot; `server/src/seed.ts` fills it with
+the five demo people when the users table is empty. `npm run db:reset` drops every table, rebuilds
+the schema and reseeds.
 
 ### API
 
@@ -259,7 +271,13 @@ docker run -p 4000:4000 -e PM_SECRET=$(openssl rand -hex 32) pocket-mentor
 ```
 
 On the free plan the disk is ephemeral, so the dataset reseeds on every deploy or restart and posts
-made in the demo disappear. Attach a disk and set `PM_DATA_DIR=/data` to keep them.
+made in the demo disappear. Either attach a disk and set `PM_DATA_DIR=/data`, or set `DATABASE_URL`
+to a Postgres database and the app ignores the disk entirely.
+
+**Vercel** is wired up too (`vercel.json` + `api/index.ts`) but it is the one path not verified
+here: set `DATABASE_URL` to a Neon or Supabase connection string, because Vercel's filesystem is
+read-only and `db.ts` will refuse to start without it. If the build fails, the log will say which
+step.
 
 ## Configuration
 
@@ -281,9 +299,10 @@ Copy `.env.example` to `.env` and export the values, or pass them inline:
   project, not for production scale.
 - **No email verification, password reset or rate limiting.** Add those before opening it to real
   users.
-- **JSON file store.** Single-process only; two API instances would fight over the file. Swap
-  `server/src/store.ts` for Postgres/Mongo when you need more — the routes only use
-  `getDB()` / `save()`.
+- **PGlite is a development convenience, not a production database.** It runs one process and one
+  writer. Set `DATABASE_URL` for anything real.
+- **Timestamps are ISO-8601 text**, not `timestamptz`. That keeps the API contract identical across
+  both drivers and sorts correctly, but date arithmetic in SQL would need a cast.
 - **Avatars are initials on gradients**, not uploads. There is no image upload endpoint yet.
 - Seeded posts and quotes are written for this demo; the people and companies named in them are
   fictional personas.
