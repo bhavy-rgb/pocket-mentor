@@ -300,6 +300,11 @@ Free Render Postgres expires 30 days after creation, and only one can exist per 
 demo you want to keep, point `DATABASE_URL` at Neon or Supabase instead — the app does not care
 which, it only reads the URL.
 
+If you host the client somewhere static (Vercel, Netlify, GitHub Pages) and the API elsewhere,
+build it with `VITE_API_BASE` set to the API origin, or the page will load and every request will
+fail. The sign-in screen now checks `/api/health` on load and says so plainly, naming the address it
+tried.
+
 **Vercel** is wired up too (`vercel.json` + `api/index.ts`) but it is the one path not verified
 here: set `DATABASE_URL` to a Neon or Supabase connection string, because Vercel's filesystem is
 read-only and `db.ts` will refuse to start without it. If the build fails, the log will say which

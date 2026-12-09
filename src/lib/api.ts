@@ -1,5 +1,11 @@
 const TOKEN_KEY = 'pm.token'
-const API_BASE = import.meta.env.VITE_API_BASE ?? ''
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '')
+
+/** The address the client is actually calling, for error messages. */
+export function apiTarget(): string {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  return `${API_BASE || origin}/api`
+}
 
 export class ApiError extends Error {
   status: number
@@ -49,7 +55,12 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
   } catch {
-    throw new ApiError('Cannot reach the Pocket Mentor server. Is it running on port 4000?', 0)
+    throw new ApiError(
+      import.meta.env.DEV
+        ? `No answer from ${apiTarget()}. Start the API with \`npm run dev:api\` (it listens on port 4000).`
+        : `This build could not reach an API at ${apiTarget()}. If the client is hosted separately from the server, rebuild with VITE_API_BASE set to the API URL. If it is not, the server behind this address is not running.`,
+      0,
+    )
   }
 
   const text = await response.text()
@@ -63,6 +74,17 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   }
 
   if (!response.ok) {
+    // A static host answers /api/* with its own HTML 404: there is no API at
+    // this address at all, which is a different problem from a failing API.
+    if (data === null && [404, 405, 501].includes(response.status)) {
+      throw new ApiError(
+        `No API at ${apiTarget()}: the host answered ${response.status}. ` +
+          (import.meta.env.DEV
+            ? 'Start the API with `npm run dev:api`.'
+            : 'Deploy the container so the API is served from the same origin, or rebuild with VITE_API_BASE pointing at it.'),
+        0,
+      )
+    }
     const message =
       data && typeof data === 'object' && 'error' in data
         ? String((data as { error: unknown }).error)
