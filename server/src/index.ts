@@ -4,11 +4,26 @@ import { createApp, ensureSeeded } from './app.js'
 const PORT = Number(process.env.PORT ?? 4000)
 
 /**
- * A host waits about fifteen minutes for a health check before it gives up on
- * a deploy, and until then all it can report is "no open ports detected" —
- * the data layer failing to come up looks exactly like the server never
- * starting. Give startup a budget instead, so the reason lands in the log
- * within a minute.
+ * A host decides a deploy is alive by finding an open port. If the process
+ * blocks on the database first, a slow or broken data layer is indistinguish-
+ * able from a server that never started, and all the platform can report is
+ * "no open ports detected".
+ *
+ * So: bind the port immediately, then bring the database up behind it. The
+ * port is always there, /api/health reports the real state, and a failure is
+ * printed with its reason instead of being swallowed.
+ */
+const app = createApp()
+const server = app.listen(PORT, () => {
+  console.log(`Pocket Mentor API listening on http://localhost:${PORT}`)
+  // Start the database only once the port is actually bound, so the log reads
+  // in the order things happened.
+  void init()
+})
+
+/**
+ * Startup still gets a budget: a host waits about fifteen minutes before it
+ * gives up, so fail within a minute with an explanation instead.
  */
 const CONNECT_TIMEOUT_MS = Number(process.env.PM_CONNECT_TIMEOUT_MS ?? 60_000)
 
@@ -37,7 +52,7 @@ function explainFailure(): void {
     return
   }
   console.error(
-    '[api] DATABASE_URL is not set, so the embedded PGlite database was used. PGlite keeps a ' +
+    '[api] DATABASE_URL is not set, and the embedded PGlite database would be used. PGlite keeps a ' +
       'whole Postgres instance in WebAssembly and needs roughly 900 MB of RAM to start; on a ' +
       '512 MB instance (Render free) it is killed during startup, before the server ever binds ' +
       'a port. Set DATABASE_URL to a Postgres server — Render Postgres, Neon or Supabase — or ' +
@@ -45,18 +60,24 @@ function explainFailure(): void {
   )
 }
 
-async function main() {
-  await within(connect(), 'Database connection')
-  await within(ensureSeeded(), 'Seeding the demo dataset')
-  const app = createApp()
-  app.listen(PORT, () => {
-    console.log(`Pocket Mentor API listening on http://localhost:${PORT}`)
-    console.log(`Database: ${driver()} — ${describeConnection()}`)
-  })
+async function init() {
+  try {
+    await within(connect(), 'Database connection')
+    await within(ensureSeeded(), 'Seeding the demo dataset')
+    console.log(`Database ready: ${driver()} — ${describeConnection()}`)
+  } catch (error) {
+    console.error('[api] failed to start:', error instanceof Error ? error.message : error)
+    explainFailure()
+    // Give a health probe one last chance to read the reason, then exit so the
+    // deploy fails loudly instead of serving 503s forever.
+    setTimeout(() => {
+      server.close(() => process.exit(1))
+    }, 3_000)
+  }
 }
 
-main().catch((error) => {
-  console.error('[api] failed to start:', error)
-  explainFailure()
-  process.exit(1)
-})
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    server.close(() => process.exit(0))
+  })
+}

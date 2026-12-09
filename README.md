@@ -260,9 +260,8 @@ All authenticated routes take `Authorization: Bearer <token>`.
 
 ## Deploy
 
-This is a long-running Node server that writes to a file, so it needs a host that runs a container.
-Vercel does not fit: its filesystem is read-only and ephemeral, and it has no place to run the
-Express server.
+This is a long-running Node server, so it needs a host that runs a container. Vercel does not fit:
+its filesystem is read-only and ephemeral, and it has no place to run the Express server.
 
 **Render, one click.** Push this repo, then in Render choose New → Blueprint → pick the repo → Apply.
 `render.yaml` handles the rest: a Docker build, a generated `PM_SECRET`, a Render Postgres instance
@@ -275,11 +274,21 @@ process dies before it binds a port, and all you see is `No open ports detected`
 until the health check times out. The server now gives startup 60 seconds (`PM_CONNECT_TIMEOUT_MS`)
 and prints the reason before exiting, but the real fix is a Postgres URL.
 
+The server binds its port **before** it connects to the database. That matters on a platform: if
+`DATABASE_URL` is wrong or unreachable, the deploy still comes up, `/api/health` returns 503 with the
+actual reason, and the log prints it. Connections time out after 15 seconds instead of hanging.
+
 **Anywhere with Docker.**
 
 ```bash
 docker build -t pocket-mentor .
-docker run -p 4000:4000 -e PM_SECRET=$(openssl rand -hex 32) pocket-mentor
+docker run -p 4000:4000 \
+  -e PM_SECRET=$(openssl rand -hex 32) \
+  -e DATABASE_URL=postgres://user:pass@host:5432/pocket_mentor \
+  pocket-mentor
+
+# No database? Say so explicitly; production refuses the embedded one by default.
+docker run -p 4000:4000 -e PM_SECRET=... -e PM_ALLOW_EMBEDDED=1 pocket-mentor
 ```
 
 A container started with more memory (anything above roughly 1 GB) runs happily on the embedded
@@ -303,7 +312,10 @@ step.
 | `PORT` | `4000` | API port (the Vite dev proxy follows it) |
 | `PM_SECRET` | ephemeral in dev | HMAC key for tokens. **Required in production** — the server refuses to start without it (`openssl rand -hex 32`) |
 | `PM_ALLOWED_ORIGINS` | same-origin only in production | comma-separated origins allowed to call the API |
-| `PM_DATA_DIR` | `server/data` | Where `db.json` lives |
+| `PM_DATA_DIR` | `server/data` | Where the embedded database keeps its files |
+| `PM_ALLOW_EMBEDDED` | unset | Set to `1` to let production use the embedded database instead of refusing to start |
+| `PM_CONNECT_TIMEOUT_MS` | `60000` | How long startup may spend on the database before giving up with an explanation |
+| `PM_DB_TIMEOUT_MS` | `15000` | Per-connection and schema timeout |
 | `VITE_API_BASE` | *(empty)* | Point the client at a different API origin |
 
 Copy `.env.example` to `.env` and export the values, or pass them inline:

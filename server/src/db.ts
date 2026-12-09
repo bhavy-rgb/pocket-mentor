@@ -17,6 +17,10 @@ export interface Queryable {
   exec(sql: string): Promise<void>
 }
 
+export type DbState = 'idle' | 'connecting' | 'ready' | 'error'
+
+const CONNECT_TIMEOUT_MS = Number(process.env.PM_DB_TIMEOUT_MS ?? 15_000)
+
 /**
  * Timestamps are stored as ISO-8601 text rather than timestamptz.
  * The API contract is ISO strings, and text sorts chronologically, so this
@@ -111,8 +115,33 @@ create table if not exists activities (
 create index if not exists activities_created_idx on activities (created_at desc);
 `
 
-let cached: Queryable | null = null
+let pool: Queryable | null = null
 let driverName = 'unset'
+let state: DbState = 'idle'
+let lastError: string | null = null
+
+export function dbStatus(): { state: DbState; driver: string; error: string | null } {
+  return { state, driver: driverName, error: lastError }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
+      ms,
+    )
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
 
 function pgliteDir(): string {
   const base = process.env.PM_DATA_DIR
@@ -124,45 +153,79 @@ function pgliteDir(): string {
 }
 
 export async function connect(): Promise<Queryable> {
-  if (cached) return cached
+  if (pool) return pool
+  state = 'connecting'
 
-  const url = process.env.DATABASE_URL
-  if (url) {
-    const { default: pg } = await import('pg')
-    const needsSsl = /sslmode=require|neon\.tech|supabase\.co|render\.com/.test(url)
-    const pool = new pg.Pool({
-      connectionString: url,
-      max: Number(process.env.PM_POOL_MAX ?? 5),
-      ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
-    })
-    cached = {
-      query: (text, params) => pool.query(text, params as unknown[]) as never,
-      exec: async (sql) => {
-        await pool.query(sql)
-      },
+  try {
+    const url = process.env.DATABASE_URL
+    if (url) {
+      const { default: pg } = await import('pg')
+      const needsSsl = /sslmode=require|neon\.tech|supabase\.co|render\.com/.test(url)
+      const client = new pg.Pool({
+        connectionString: url,
+        max: Number(process.env.PM_POOL_MAX ?? 5),
+        // Without this a wrong host or a blocked port hangs forever, which is
+        // exactly what made the first Render deploy time out with no logs.
+        connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+        idleTimeoutMillis: 30_000,
+        ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+      })
+      // Surface pool-level failures instead of an unhandled 'error' event.
+      client.on('error', (error) => {
+        lastError = error.message
+        state = 'error'
+        console.error('[db] pool error:', error.message)
+      })
+      pool = {
+        query: (text, params) => client.query(text, params as unknown[]) as never,
+        exec: async (sql) => {
+          await client.query(sql)
+        },
+      }
+      driverName = 'postgres'
+    } else {
+      if (process.env.VERCEL) {
+        throw new Error(
+          'DATABASE_URL is not set. Vercel gives the app a read-only filesystem, so the embedded ' +
+            'database cannot be used there. Point DATABASE_URL at Postgres (Neon, Supabase or ' +
+            'Vercel Postgres) and redeploy.',
+        )
+      }
+      const isProduction =
+        process.env.NODE_ENV === 'production' ||
+        Boolean(process.env.RENDER) ||
+        Boolean(process.env.VERCEL)
+      if (isProduction && process.env.PM_ALLOW_EMBEDDED !== '1') {
+        throw new Error(
+          'DATABASE_URL is required in production. The embedded database needs roughly 900 MB of ' +
+            'RAM and does not survive a redeploy, so a small instance is killed during startup. ' +
+            'Set DATABASE_URL to Postgres (Render Postgres, Neon, Supabase), or set ' +
+            'PM_ALLOW_EMBEDDED=1 to use the embedded database anyway.',
+        )
+      }
+      const { PGlite } = await import('@electric-sql/pglite')
+      const embedded = await withTimeout(PGlite.create(pgliteDir()), CONNECT_TIMEOUT_MS, 'Starting the embedded database')
+      pool = {
+        query: (text, params) => embedded.query(text, params as unknown[]) as never,
+        exec: async (sql) => {
+          await embedded.exec(sql)
+        },
+      }
+      driverName = 'pglite'
     }
-    driverName = 'postgres'
-  } else {
-    if (process.env.VERCEL) {
-      throw new Error(
-        'DATABASE_URL is not set. Vercel gives the app a read-only filesystem, so the embedded ' +
-          'database cannot be used there. Point DATABASE_URL at Postgres (Neon, Supabase or ' +
-          'Vercel Postgres) and redeploy.',
-      )
-    }
-    const { PGlite } = await import('@electric-sql/pglite')
-    const pglite = await PGlite.create(pgliteDir())
-    cached = {
-      query: (text, params) => pglite.query(text, params as unknown[]) as never,
-      exec: async (sql) => {
-        await pglite.exec(sql)
-      },
-    }
-    driverName = 'pglite'
+
+    await withTimeout(pool.exec(SCHEMA), CONNECT_TIMEOUT_MS, 'Creating the schema')
+    state = 'ready'
+    lastError = null
+    return pool
+  } catch (error) {
+    // Leave the port open and the reason readable, so a failed deploy says why
+    // instead of just timing out.
+    pool = null
+    state = 'error'
+    lastError = error instanceof Error ? error.message : String(error)
+    throw error
   }
-
-  await cached.exec(SCHEMA)
-  return cached
 }
 
 export function driver(): string {

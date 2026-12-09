@@ -9,7 +9,7 @@ import { requestsRouter } from './routes/requests.js'
 import { dmRouter } from './routes/dm.js'
 import { activityRouter } from './routes/activity.js'
 import { notificationsRouter } from './routes/notifications.js'
-import { connect, describeConnection, driver } from './db.js'
+import { connect, dbStatus, describeConnection } from './db.js'
 import { countUsers, stats } from './repo.js'
 import { DOMAINS, DOMAIN_LABEL } from './types.js'
 import { seedDatabase } from './seed.js'
@@ -38,17 +38,41 @@ export function createApp() {
   if (isProduction) app.set('trust proxy', 1)
   app.use(express.json({ limit: '256kb' }))
 
+  // Honest health: the port is always open, so this reports whether the
+  // database behind it is actually usable, and why not when it is not.
   app.get('/api/health', async (_req, res) => {
-    const totals = await stats()
-    res.json({
-      ok: true,
-      service: 'pocket-mentor-api',
-      database: driver(),
-      connection: describeConnection(),
-      members: totals.totals.members,
-      posts: totals.totals.posts,
-      uptime: Math.round(process.uptime()),
-    })
+    const status = dbStatus()
+    if (status.state !== 'ready') {
+      return res.status(503).json({
+        ok: false,
+        service: 'pocket-mentor-api',
+        database: status.driver,
+        state: status.state,
+        error: status.error,
+        uptime: Math.round(process.uptime()),
+      })
+    }
+    try {
+      const totals = await stats()
+      res.json({
+        ok: true,
+        service: 'pocket-mentor-api',
+        database: status.driver,
+        connection: describeConnection(),
+        members: totals.totals.members,
+        posts: totals.totals.posts,
+        uptime: Math.round(process.uptime()),
+      })
+    } catch (error) {
+      res.status(503).json({
+        ok: false,
+        service: 'pocket-mentor-api',
+        database: status.driver,
+        state: 'error',
+        error: error instanceof Error ? error.message : String(error),
+        uptime: Math.round(process.uptime()),
+      })
+    }
   })
 
   app.get('/api/meta', (_req, res) => {

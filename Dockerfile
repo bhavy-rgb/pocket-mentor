@@ -16,8 +16,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 
-# Render, Railway and Fly all inject PORT; the server falls back to 4000.
-ENV PORT=4000
+# Render, Railway and Fly inject PORT at runtime. Do not pin it in the image,
+# or the app can bind a port the platform is not scanning.
 EXPOSE 4000
 
 # server/data is created on first boot. Mount a volume here to keep the data
